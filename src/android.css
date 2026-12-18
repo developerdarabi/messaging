@@ -1,0 +1,14 @@
+@supports not (height: 100dvh) {
+    ion-app .app { min-height: 100vh; }
+    ion-app .app--workspace { min-height: 0; height: 100vh; }
+    ion-app .login__art { height: clamp(135px, 26vh, 220px); }
+    ion-app .search-dialog { max-height: 92vh; }
+}
+:root { --ion-font-family: "Vazirmatn Variable", Tahoma, sans-serif; --ion-color-primary: #24534b; }
+ion-app { background: #e9ede5; color: var(--ink); overflow: auto; }
+ion-app .app { flex: none; }
+ion-app .app--login { overflow-y: auto; }
+ion-app .bubble__text { user-select: none; -webkit-user-select: none; }
+ion-action-sheet { direction: rtl; --button-color: #183732; }
+ion-action-sheet .action-sheet-group { border-radius: 22px 22px 0 0; }
+ion-toast { --background: #183732; --color: white; }

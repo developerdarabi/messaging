@@ -1,0 +1,10 @@
+beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            def tests = new File(project.rootDir, '../android-smoke')
+            project.android.buildTypes.debug.applicationIdSuffix = '.smoke'
+            project.android.sourceSets.debug.java.srcDir tests
+            project.android.sourceSets.debug.manifest.srcFile new File(tests, 'AndroidManifest.xml')
+        }
+    }
+}

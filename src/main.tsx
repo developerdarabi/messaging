@@ -5,10 +5,16 @@ import AuthProvider from './provider/Auth';
 import '@fontsource-variable/vazirmatn';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(
+import { android } from './utils/android';
+
+const root = createRoot(document.getElementById('root')!);
+const content = (
     <StrictMode>
         <AuthProvider>
             <App />
         </AuthProvider>
-    </StrictMode>,
+    </StrictMode>
 );
+if (android) {
+    void import('./AndroidShell').then(({ default: Shell }) => root.render(<Shell>{content}</Shell>));
+} else root.render(content);

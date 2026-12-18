@@ -4,25 +4,43 @@ import type { Session, User } from '../types';
 import { ApiError, errorMessage, request } from '../utils/api';
 import type { SessionRequest } from '../utils/api';
 
+import { stopAlerts } from '../utils/android';
 import { AuthContext } from './authContext';
 
 const key = 'najva.session.v1';
 function remember(value: Session | null) {
     try {
-        if (value) sessionStorage.setItem(key, JSON.stringify(value));
+        sessionStorage.removeItem(key);
+        if (value) localStorage.setItem(key, JSON.stringify(value));
         else {
-            sessionStorage.removeItem(key);
+            void stopAlerts().catch(() => undefined);
+            localStorage.removeItem(key);
+            localStorage.removeItem('najva.notified');
             sessionStorage.removeItem('najva.read');
         }
     } catch { /* Storage can be disabled. */ }
 }
 function restore(): Session | null {
     try {
-        const s = JSON.parse(sessionStorage.getItem(key) || 'null');
-        if (s?.user?.id && s.accessToken && s.socketToken && Date.parse(s.expiresAt) > Date.now()) return s;
+        const s = JSON.parse(localStorage.getItem(key) || sessionStorage.getItem(key) || 'null');
+        if (s?.user?.id && s.accessToken && s.socketToken && Date.parse(s.expiresAt) > Date.now()) {
+            if (!localStorage.getItem(key)) remember(s);
+            return s;
+        }
     } catch { /* Ignore invalid storage. */ }
     remember(null);
     return null;
+}
+
+function scheduleExpiry(deadline: number, expire: () => void) {
+    let timer: number;
+    function schedule() {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return expire();
+        timer = window.setTimeout(schedule, Math.min(remaining, 2_147_483_647));
+    }
+    schedule();
+    return () => window.clearTimeout(timer);
 }
 
 export default function AuthProvider({ children }: { children: ReactNode }) {
@@ -32,6 +50,17 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [notice, setNotice] = useState('');
     const current = useRef<Session | null>(session);
+
+    useEffect(() => {
+        function changed(event: StorageEvent) {
+            if (event.storageArea === localStorage && (event.key === key || event.key === null)) {
+                sessionStorage.removeItem('najva.read');
+                window.location.reload();
+            }
+        }
+        window.addEventListener('storage', changed);
+        return () => window.removeEventListener('storage', changed);
+    }, []);
 
     const clearSession = useCallback((expected: Session, message = '') => {
         if (current.current !== expected) return;
@@ -78,7 +107,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         if (!session) return;
         const controller = new AbortController();
         const expire = () => clearSession(session, 'نشست شما منقضی شده است. دوباره وارد شوید.');
-        let timer = window.setTimeout(expire, Date.parse(session.expiresAt) - Date.now());
+        let cancelExpiry = scheduleExpiry(Date.parse(session.expiresAt), expire);
         void authorized<{ user: User; expiresAt: string }>('/auth/me', { signal: controller.signal }).then((data) => {
             if (controller.signal.aborted) return;
             if (data.user.id !== session.user.id || !(Date.parse(data.expiresAt) > Date.now())) {
@@ -88,14 +117,14 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
             setUser(data.user);
             setChecking(false);
             setNotice('');
-            window.clearTimeout(timer);
-            timer = window.setTimeout(expire, Math.min(Date.parse(data.expiresAt), Date.parse(session.expiresAt)) - Date.now());
+            cancelExpiry();
+            cancelExpiry = scheduleExpiry(Math.min(Date.parse(data.expiresAt), Date.parse(session.expiresAt)), expire);
         }).catch(() => {
             if (!controller.signal.aborted && current.current === session) setNotice('بررسی نشست ممکن نشد.');
         });
         return () => {
             controller.abort();
-            window.clearTimeout(timer);
+            cancelExpiry();
         };
     }, [session, authorized, clearSession, retry]);
 
@@ -103,7 +132,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         const active = current.current;
         if (!active) return;
         clearSession(active);
-        void request('/auth/logout', { token: active.accessToken, body: {}, signal: AbortSignal.timeout(10_000) })
+        void request('/auth/logout', { token: active.accessToken, body: {} })
             .catch((error: unknown) => {
                 if (!current.current && !(error instanceof ApiError && error.status === 401)) {
                     setNotice(errorMessage(error));

@@ -13,7 +13,17 @@ dist-ssr
 *.local
 .env*
 !.env.example
+!.env.android
 .vercel/
+.android-build/
+*.jks
+*.keystore
+**/google-services.json
+*.apk
+*.idsig
+*.p12
+*.dpapi
+*.aab
 
 # Editor directories and files
 .vscode/*

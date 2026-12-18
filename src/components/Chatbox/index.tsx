@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { LuArrowDown, LuArrowRight, LuMessagesSquare, LuSend, LuPenSquare } from 'react-icons/lu';
 import type { useMessenger } from '../../provider/messenger';
+import { android, vibrate } from '../../utils/android';
 import Avatar from '../Avatar';
 import MessageBubble from '../Messages';
 
@@ -52,8 +53,12 @@ export default function ChatBox({ messenger, userId, openSearch, goBack }: {
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         if (!text.trim() || length > 4000) return;
-        const clientMessageId = crypto.randomUUID();
+        const clientMessageId = crypto.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+            const n = crypto.getRandomValues(new Uint8Array(1))[0] & 15;
+            return (c === 'x' ? n : (n & 3) | 8).toString(16);
+        });
         atBottom.current = true;
+        vibrate();
         setText('');
         void send({
             _id: clientMessageId,
@@ -127,7 +132,7 @@ export default function ChatBox({ messenger, userId, openSearch, goBack }: {
                 <div className="composer__row">
                     <textarea value={text} onChange={(event) => setText(event.target.value)} dir="auto" rows={1}
                         onKeyDown={(event) => {
-                            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                            if (!android && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                                 event.preventDefault();
                                 event.currentTarget.form?.requestSubmit();
                             }

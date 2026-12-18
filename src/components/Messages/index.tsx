@@ -1,6 +1,7 @@
 ﻿import { LuCheck, LuCheckCheck } from 'react-icons/lu';
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { android } from '../../utils/android';
 import type { Message } from '../../types';
 
 const timestamp = new Intl.DateTimeFormat('fa-IR', { timeStyle: 'short' });
@@ -27,7 +28,10 @@ export default function MessageBubble({ message, own, children, read, visibility
         };
     }, [own, message._id, visibility]);
     return (
-        <div ref={bubble} className={`bubble${own ? ' bubble--own' : ''}`}>
+        <div ref={bubble} onContextMenu={android ? event => {
+            event.preventDefault();
+            window.dispatchEvent(new CustomEvent('najva-actions', { detail: message.text }));
+        } : undefined} className={`bubble${own ? ' bubble--own' : ''}`}>
             <p className="bubble__text" dir="auto">{message.text}</p>
             <time className="bubble__time" dateTime={message.createdAt}>
                 {timestamp.format(new Date(message.createdAt))}

@@ -47,7 +47,14 @@ test('React sign-in, MFA, HTTP retry, two-user sync, reconnect, and logout', { t
     browser = await chromium.launch({ channel: process.env.MESSENGER_BROWSER_CHANNEL || 'chrome' });
     const aliceContext = await browser.newContext();
     const bobContext = await browser.newContext();
-    const [alice, bob] = await Promise.all([aliceContext.newPage(), bobContext.newPage()]);
+    await bobContext.grantPermissions(['notifications'], { origin });
+    await bobContext.addInitScript(() => {
+        window.alertTags = [];
+        ServiceWorkerRegistration.prototype.showNotification = async (_title, options) => {
+            window.alertTags.push(options.tag);
+        };
+    });
+    let [alice, bob] = await Promise.all([aliceContext.newPage(), bobContext.newPage()]);
     alice.setDefaultTimeout(20_000);
     bob.setDefaultTimeout(20_000);
     await Promise.all([
@@ -92,7 +99,10 @@ test('React sign-in, MFA, HTTP retry, two-user sync, reconnect, and logout', { t
     await verifyEmail(bob);
     await bob.getByRole('button', { name: 'خروج', exact: true }).waitFor();
     await until(() => gateway.io.of('/').sockets.size === 2);
-    assert.equal(await alice.evaluate(() => localStorage.length), 0);
+    assert.ok(await alice.evaluate(() => !!localStorage.getItem('najva.session.v1')));
+    await bob.getByRole('button', { name: 'خاموش کردن اعلان‌ها' }).click();
+    await bob.getByRole('button', { name: 'فعال کردن اعلان‌ها' }).click();
+    await bob.getByRole('button', { name: 'خاموش کردن اعلان‌ها' }).waitFor();
     assert.deepEqual(await aliceContext.cookies(), []);
     assert.deepEqual(await bobContext.cookies(), []);
 
@@ -119,6 +129,7 @@ test('React sign-in, MFA, HTTP retry, two-user sync, reconnect, and logout', { t
     assert.equal(await bob.locator('b').filter({ hasText: 'پیام زنده' }).count(), 0);
     await alice.getByRole('img', { name: 'خوانده شد' }).waitFor({ timeout: 5000 });
     assert.equal(central.notifications.length, 1);
+    await until(() => bob.evaluate(() => window.alertTags.length === 1));
 
     central.failNextSend();
     await send(alice, 'پیام با ارسال دوباره');
@@ -143,11 +154,25 @@ test('React sign-in, MFA, HTTP retry, two-user sync, reconnect, and logout', { t
     await bob.getByText('پیام ازدست‌رفته 0', { exact: true }).last().waitFor();
     await bob.getByText('پیام ازدست‌رفته 54', { exact: true }).last().waitFor();
     assert.equal(await bob.locator('time').count(), 58);
+    await until(() => bob.evaluate(() => window.alertTags.length === 58));
+    assert.equal(await bob.evaluate(() => new Set(window.alertTags).size), 58);
     assert.ok(central.requests.some(({ path, before }) => path.endsWith('/messages') && before));
 
     await bob.setViewportSize({ width: 390, height: 844 });
     await bob.getByRole('button', { name: 'بازگشت به گفتگوها' }).click();
     assert.equal(await bob.getByRole('textbox', { name: 'متن پیام' }).isVisible(), false);
+    await bob.getByRole('button', { name: 'گفتگوی جدید', exact: true }).click();
+    const sheet = bob.getByRole('dialog');
+    await sheet.waitFor();
+    await sheet.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
+    const bounds = await sheet.boundingBox();
+    assert.ok(Math.abs(bounds.y + bounds.height - 844) < 1 && bounds.width === 390);
+    if (process.env.NAJVA_SCREENSHOT) await bob.screenshot({path: process.env.NAJVA_SCREENSHOT});
+    await bob.mouse.move(195, bounds.y + 14);
+    await bob.mouse.down();
+    await bob.mouse.move(195, bounds.y + 110, {steps: 6});
+    await bob.mouse.up();
+    await sheet.waitFor({state:'hidden',timeout:3000});
     await bob.getByRole('button', { name: /Alice/ }).click();
     await bob.getByRole('textbox', { name: 'متن پیام' }).waitFor();
     assert.equal(await bob.getByRole('complementary', { name: 'فهرست گفتگوها' }).isVisible(), false);
@@ -161,21 +186,26 @@ test('React sign-in, MFA, HTTP retry, two-user sync, reconnect, and logout', { t
     await composer.press('Enter');
     await until(() => central.messages.at(-1)?.text === 'خط اول\nادامه');
 
+    await bob.getByRole('img', { name: 'خوانده شد' }).waitFor({timeout:5000});
     await alice.getByRole('button', { name: 'خروج', exact: true }).click();
     await alice.getByRole('button', { name: 'ارسال کد ورود' }).waitFor();
     await until(() => gateway.io.of('/').sockets.size === 1);
     assert.ok(central.requests.some(({ path, method }) => path === '/auth/logout' && method === 'POST'));
     assert.equal(await alice.locator('time').count(), 0);
-    await bob.reload({ waitUntil: 'domcontentloaded' });
+    await bob.close();
+    bob = await bobContext.newPage();
+    await bob.goto(origin, { waitUntil: 'domcontentloaded' });
     await bob.getByRole('button', { name: 'خروج', exact: true }).waitFor();
-    assert.equal(await alice.evaluate(() => sessionStorage.length), 0);
+    assert.equal(await alice.evaluate(() => localStorage.getItem('najva.session.v1')), null);
+    await bob.getByRole('button', { name: /Alice/ }).waitFor();
+    assert.equal(await bob.evaluate(() => window.alertTags.length), 0);
     await bob.evaluate(() => {
         const key = 'najva.session.v1';
-        const s = JSON.parse(sessionStorage.getItem(key));
-        sessionStorage.setItem(key, JSON.stringify({ ...s, expiresAt: new Date(0).toISOString() }));
+        const s = JSON.parse(localStorage.getItem(key));
+        localStorage.setItem(key, JSON.stringify({ ...s, expiresAt: new Date(0).toISOString() }));
     });
     await bob.reload();
     await bob.getByRole('button', { name: 'ارسال کد ورود' }).waitFor();
-    assert.equal(await bob.evaluate(() => sessionStorage.length), 0);
+    assert.equal(await bob.evaluate(() => localStorage.getItem('najva.session.v1')), null);
 });
 
