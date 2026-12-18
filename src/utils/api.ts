@@ -1,69 +1,60 @@
-import { useState } from "react";
-import Cookies from "universal-cookie";
+﻿import { apiBase } from './config';
 
-interface fetchProps {
-    url: string,
-    method?: 'POST' | 'GET' | 'PUT' | 'DELETE',
-    headers?: Record<string, string>,
-    body?: any,
-    loadingFor?: LoadingType
-    error?: errorType
-    onSuccess?: (data: any) => void
-    onError?: (data: any) => void
+interface Options {
+    token?: string;
+    body?: object;
+    signal?: AbortSignal;
 }
 
-type LoadingType = false | { for: string }
-type errorType = false | { for: string, stack: any }
-
-export const useFetch = (): [(props: fetchProps) => Promise<void>, { isLoading: LoadingType, isError: errorType, data: any }] => {
-    const [isLoading, setIsLoading] = useState<LoadingType>(false)
-    const [isError, setIsError] = useState<errorType>(false)
-    const [data, setData] = useState(null)
-
-    const coockies = new Cookies()
-
-    const fetchHandler = async (props: fetchProps) => {
-        const { url, method = 'POST', headers = {}, body = null, loadingFor = { for: 'fetch' }, error = { for: 'fetch' }, onError = () => { }, onSuccess = () => { } } = props
-
-        let additionalHeaders = {}
-
-        const token = coockies.get('token')
-
-        if (token) {
-            //@ts-ignore
-            additionalHeaders.Authorization = 'Bearer ' + token
-        }
-
-        try {
-            setIsError(false)
-            setIsLoading(loadingFor)
-            const response = await fetch('http://localhost:8080/' + url, {
-                method: method,
-                headers: {
-                    ...headers,
-                    ...additionalHeaders,
-                    'Content-Type': 'application/json',
-                },
-                ...(body ? { body: JSON.stringify(body) } : {})
-            });
-            if (response.ok) {
-                const data = await response.json()
-                onSuccess(data)
-                setData(data)
-                return data
-            } else {
-                //@ts-ignore
-                setIsError({ ...error, stack: 'errorMsg' })
-                onError(response)
-            }
-        } catch (errorMsg) {
-            //@ts-ignore
-            setIsError({ ...error, stack: errorMsg })
-            onError(errorMsg)
-        }
-        finally {
-            setIsLoading(false)
-        }
+export class ApiError extends Error {
+    constructor(message: string, public readonly status: number, public readonly code?: string) {
+        super(message);
+        this.name = 'ApiError';
     }
-    return [fetchHandler, { isLoading, isError, data }]
+}
+
+export function errorMessage(error: unknown) {
+    return error instanceof ApiError ? error.message : 'عملیات انجام نشد. دوباره تلاش کنید.';
+}
+
+export async function request<T>(path: string, { token, body, signal }: Options = {}): Promise<T> {
+    if (!apiBase) throw new ApiError('آدرس API پیام‌رسان تنظیم نشده است.', 0);
+
+    let response: Response;
+    try {
+        response = await fetch(apiBase.replace(/\/+$/, '') + path, {
+            method: body === undefined ? 'GET' : 'POST',
+            headers: {
+                Accept: 'application/json',
+                ...(body !== undefined && { 'Content-Type': 'application/json' }),
+                ...(token && { Authorization: 'Bearer ' + token }),
+            },
+            credentials: 'omit',
+            redirect: 'error',
+            cache: 'no-store',
+            signal: signal
+                ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+                : AbortSignal.timeout(15_000),
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+    } catch (error) {
+        if (signal?.aborted) throw error;
+        throw new ApiError('ارتباط با API پیام‌رسان برقرار نشد.', 0);
+    }
+
+    const envelope = await response.json().catch(() => null);
+    if (response.ok && envelope?.success === true) return envelope.data as T;
+    if (envelope?.success === false && typeof envelope.message === 'string') {
+        throw new ApiError(envelope.message, response.status, envelope.code);
+    }
+    const message = response.status === 404 || !envelope
+        ? 'نشانی API پیام‌رسان یا انتشار سرویس را بررسی کنید.'
+        : 'پاسخ API پیام‌رسان معتبر نیست.';
+    throw new ApiError(message, response.status);
+}
+
+export type SessionRequest = <T>(path: string, options?: Omit<Options, 'token'>) => Promise<T>;
+
+export function pagePath(path: string, before?: string | null) {
+    return before ? path + '?' + new URLSearchParams({ before }) : path;
 }

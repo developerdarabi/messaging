@@ -1,90 +1,120 @@
-import { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import Cookies from 'universal-cookie';
-import { UserType } from '../types';
-import { useFetch } from '../utils/api';
-import { useContacts } from './contacts';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type { Session, User } from '../types';
+import { ApiError, errorMessage, request } from '../utils/api';
+import type { SessionRequest } from '../utils/api';
 
+import { AuthContext } from './authContext';
 
-// Define the shape of the AuthContext
-interface AuthContextType {
-    user: UserType | null;
-    login: (username: string, password: string) => Promise<void>;
-    isLoading:boolean
+const key = 'najva.session.v1';
+function remember(value: Session | null) {
+    try {
+        if (value) sessionStorage.setItem(key, JSON.stringify(value));
+        else {
+            sessionStorage.removeItem(key);
+            sessionStorage.removeItem('najva.read');
+        }
+    } catch { /* Storage can be disabled. */ }
+}
+function restore(): Session | null {
+    try {
+        const s = JSON.parse(sessionStorage.getItem(key) || 'null');
+        if (s?.user?.id && s.accessToken && s.socketToken && Date.parse(s.expiresAt) > Date.now()) return s;
+    } catch { /* Ignore invalid storage. */ }
+    remember(null);
+    return null;
 }
 
-// Create the AuthContext with the type
-const AuthContext = createContext<AuthContextType | null>(null);
+export default function AuthProvider({ children }: { children: ReactNode }) {
+    const [session, setSession] = useState<Session | null>(restore);
+    const [checking, setChecking] = useState(!!session);
+    const [retry, setRetry] = useState(0);
+    const [user, setUser] = useState<User | null>(null);
+    const [notice, setNotice] = useState('');
+    const current = useRef<Session | null>(session);
 
-// AuthProvider Component
-export const AuthProvider = ({ children }: { children: ReactNode }) => {
-    const [user, setUser] = useState<UserType | null>(localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user') || "") : null);
+    const clearSession = useCallback((expected: Session, message = '') => {
+        if (current.current !== expected) return;
+        current.current = null;
+        remember(null);
+        setChecking(false);
+        setSession(null);
+        setUser(null);
+        setNotice(message);
+    }, []);
 
-    const { changeContacts } = useContacts()
+    const authorized = useCallback<SessionRequest>(async <T,>(path: string, options?: Parameters<SessionRequest>[1]) => {
+        const active = current.current;
+        if (!active || !(Date.parse(active.expiresAt) > Date.now())) {
+            const message = 'نشست شما منقضی شده است. دوباره وارد شوید.';
+            if (active) clearSession(active, message);
+            throw new ApiError(message, 401);
+        }
+        try {
+            const result = await request<T>(path, { ...options, token: active.accessToken });
+            if (current.current !== active) throw new DOMException('Session ended', 'AbortError');
+            return result;
+        } catch (error) {
+            if (error instanceof ApiError && error.status === 401 &&
+                error.code !== 'MFA_REQUIRED' && error.code !== 'MFA_INVALID') {
+                clearSession(active, error.message);
+            }
+            throw error;
+        }
+    }, [clearSession]);
 
-    const cookies = new Cookies()
-    const navigate = useNavigate();
-
-    const isMounted = useRef(false)
-
-    const [fetch,{isLoading}] = useFetch()
+    const acceptSession = useCallback((value: Session) => {
+        if (!(Date.parse(value.expiresAt) > Date.now())) {
+            throw new ApiError('نشست شما منقضی شده است. دوباره وارد شوید.', 401);
+        }
+        current.current = value;
+        remember(value);
+        setSession(value);
+        setUser(value.user);
+        setNotice('');
+    }, []);
 
     useEffect(() => {
-        if (!isMounted.current) {
-            const token = cookies.get('token')
-            if (token) {
-                getUserInfo()
+        if (!session) return;
+        const controller = new AbortController();
+        const expire = () => clearSession(session, 'نشست شما منقضی شده است. دوباره وارد شوید.');
+        let timer = window.setTimeout(expire, Date.parse(session.expiresAt) - Date.now());
+        void authorized<{ user: User; expiresAt: string }>('/auth/me', { signal: controller.signal }).then((data) => {
+            if (controller.signal.aborted) return;
+            if (data.user.id !== session.user.id || !(Date.parse(data.expiresAt) > Date.now())) {
+                expire();
+                return;
             }
-            isMounted.current = true
-        }
-    }, [])
+            setUser(data.user);
+            setChecking(false);
+            setNotice('');
+            window.clearTimeout(timer);
+            timer = window.setTimeout(expire, Math.min(Date.parse(data.expiresAt), Date.parse(session.expiresAt)) - Date.now());
+        }).catch(() => {
+            if (!controller.signal.aborted && current.current === session) setNotice('بررسی نشست ممکن نشد.');
+        });
+        return () => {
+            controller.abort();
+            window.clearTimeout(timer);
+        };
+    }, [session, authorized, clearSession, retry]);
 
-    const getUserInfo = async () => {
-        await fetch({
-            url: 'auth/info',
-            onSuccess: (response) => {
-                const loggedInUser: UserType = response.user;
-                setUser(loggedInUser);
-                //@ts-ignore
-                changeContacts(loggedInUser.channels)
-                return navigate("/");
-            }
-        })
+    function logout() {
+        const active = current.current;
+        if (!active) return;
+        clearSession(active);
+        void request('/auth/logout', { token: active.accessToken, body: {}, signal: AbortSignal.timeout(10_000) })
+            .catch((error: unknown) => {
+                if (!current.current && !(error instanceof ApiError && error.status === 401)) {
+                    setNotice(errorMessage(error));
+                }
+            });
     }
 
-    const login = async (username: string, password: String) => {
-        if (username.trim() === '') {
-            alert('Enter username');
-            return;
-        }
-        await fetch({
-            url: 'auth',
-            body: { username, password },
-            onSuccess: (response) => {
-                const loggedInUser: UserType = response.user;
-                cookies.set('token', response.token)
-                setUser(loggedInUser);
-                getUserInfo()
-                return navigate("/");
-            }
-        })
-    };
-
-    return (
-        //@ts-ignore
-        <AuthContext.Provider value={{ user, login,isLoading }}>
-            {children}
-        </AuthContext.Provider>
-    );
-};
-
-// Custom hook to use the AuthContext
-export const useAuth = (): AuthContextType => {
-    const context = useContext(AuthContext);
-    if (!context) {
-        throw new Error('useAuth must be used within an AuthProvider');
-    }
-    return context;
-};
-
-export default AuthProvider;
+    if (checking) return <main className="app app--login" dir="rtl">
+        <p role="status">{notice || 'در حال بررسی نشست…'}</p>
+        {notice && <><button onClick={() => { setNotice(''); setRetry(n => n + 1); }}>تلاش دوباره</button>
+            <button onClick={logout}>خروج</button></>}
+    </main>;
+    return <AuthContext.Provider value={{ session, user, notice, acceptSession, authorized, logout }}>{children}</AuthContext.Provider>;
+}

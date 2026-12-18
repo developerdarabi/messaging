@@ -1,14 +1,13 @@
+﻿import ChatContainer from './components/ChatContainer';
+import Login from './components/Login';
+import { useAuth } from './provider/authContext';
 
+export default function App() {
+    const { session } = useAuth();
 
-import Routes from './components/statics/routes';
-
-function App() {
-
-  return (
-    <main className='bg-[#DEE1E8] h-screen p-6 flex items-center justify-center flex-row gap-4 w-full'>
-      <Routes />
-    </main>
-  )
+    return (
+        <main className={session ? 'app app--workspace' : 'app app--login'} dir="rtl">
+            {session ? <ChatContainer session={session} key={session.user.id} /> : <Login />}
+        </main>
+    );
 }
-
-export default App

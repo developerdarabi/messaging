@@ -7,8 +7,8 @@ interface Props {
 
 export default function CircularProgress(props: Props) {
     const { color = '#2563eb', bg = 'transparent', size = 20 } = props
-    let text = `text-[${bg}]`
-    let CircleSize = `${size}px`
+    const text = `text-[${bg}]`
+    const CircleSize = `${size}px`
 
 
     return (

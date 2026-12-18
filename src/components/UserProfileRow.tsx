@@ -1,15 +1,13 @@
-import { PiUserCircleLight } from "react-icons/pi"
-//@ts-ignore
-export default function UserProfileRow({ user,className='',onClickUser =()=>{}}) {
+﻿import { PiUserCircleLight } from 'react-icons/pi';
 
+export default function UserProfileRow({ user }: { user: { name: string; email?: string } }) {
     return (
-        //@ts-ignore
-        <div className={`flex items-center w-full justify-start gap-2 cursor-pointer ${className}`} onClick={()=>onClickUser(user)}>
-            <PiUserCircleLight size={60} className="opacity-60"/>
-            <div className="flex flex-col gap-1 justify-start">
-                <h1 className="text-xl font-medium">{user?.username}</h1>
-                <span className="text-sm font-light">example@gmail.com</span>
+        <div className="flex items-center w-full justify-start gap-2 min-w-0">
+            <PiUserCircleLight size={60} className="opacity-60 shrink-0" />
+            <div className="flex flex-col gap-1 min-w-0">
+                <span className="text-xl font-medium truncate" dir="auto">{user.name}</span>
+                {user.email && <span className="text-sm font-light truncate">{user.email}</span>}
             </div>
         </div>
-    )
+    );
 }

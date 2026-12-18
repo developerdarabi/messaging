@@ -1,59 +1,62 @@
-import { IoCloseOutline } from "react-icons/io5";
-import SyncSearch from "../SyncSearch";
-import SearchedUsers from "../SearchedUsers";
-import { useState } from "react";
-import { useSelectedChat } from "../../provider/SelectedChat";
-import { useFetch } from "../../utils/api";
-import { UserType } from "../../types";
-//@ts-ignore
-export default function SearchBox({ isSearchedFocus, setIsSearchFocus }) {
-    const [users, setUsers] = useState(null)
-    const [query, setQuery] = useState('')
+﻿import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { LuArrowLeft, LuMail, LuX } from 'react-icons/lu';
+import { errorMessage } from '../../utils/api';
 
+export default function SearchBox({ close, openConversation }: {
+    close: () => void;
+    openConversation: (email: string) => Promise<void>;
+}) {
+    const [email, setEmail] = useState('');
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+    const dialog = useRef<HTMLDialogElement>(null);
 
-    const { selectChat } = useSelectedChat()
+    useEffect(() => {
+        const panel = dialog.current;
+        panel?.showModal();
+        return () => panel?.close();
+    }, []);
 
-    const [fetch] = useFetch()
-
-    const onSearch = async (searchedWord: string) => {
-        await fetch({
-            url: 'users/search',
-            body: {
-                username: searchedWord
-            },
-            onSuccess: (response) => {
-                setUsers(response.users)
-            }
-        })
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setError('');
+        try {
+            await openConversation(email.trim());
+            close();
+        } catch (error) {
+            setError(errorMessage(error));
+        } finally {
+            setBusy(false);
+        }
     }
 
-    const onChangeQuery = (query: string) => {
-        setQuery(query)
-    }
-    const onCloseSearchBox = () => {
-        setIsSearchFocus(false)
-        setQuery('')
-        setUsers(null)
-    }
-    const selectChatHandler=(user:UserType)=>{
-        selectChat(user)
-        setIsSearchFocus(false)
-    }
     return (
-        <div className={`absolute top-0 left-0 w-full rounded-xl h-full bg-white p-3 overflow-hidden flex items-center justify-start flex-col ${isSearchedFocus ? 'opacity-100 h-full block' : 'hidden opacity-0 h-0'}`}>
-            <SyncSearch
-            //@ts-ignore
-                onFocus={() => setIsSearchFocus(true)}
-                value={query}
-                onChange={onChangeQuery}
-                onSearch={onSearch}
-                className=' w-full p-2 rounded-full border mb-2 focus:outline-none bg-[#F6F8FA]'
-                placeholder='Enter users'
-            />
-            <div className={` w-[94%] bg-[#F6F8FA] h-full p-2 rounded-xl transition-all duration-100 delay-100 ease-in-out `}>
-                <IoCloseOutline size={25} className="cursor-pointer" onClick={onCloseSearchBox} />
-                <SearchedUsers users={users} onClickUser={selectChatHandler} />
-            </div>
-        </div>
-    )
+        <dialog ref={dialog} className="search-dialog" aria-labelledby="search-title" dir="rtl"
+            onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}
+            onClick={(event) => { if (!busy && event.target === event.currentTarget) close(); }}>
+            <form onSubmit={submit} className="search-dialog__form">
+                <div className="search-dialog__heading">
+                    <h2 id="search-title">گفتگوی جدید</h2>
+                    <button type="button" className="icon-button" aria-label="بستن جست‌وجو" disabled={busy} onClick={close}>
+                        <LuX aria-hidden="true" />
+                    </button>
+                </div>
+                <label className="field">
+                    <span>ایمیل کامل مخاطب</span>
+                    <span className="field__control">
+                        <LuMail aria-hidden="true" />
+                        <input type="email" autoComplete="off" dir="ltr" required value={email} onChange={(event) => setEmail(event.target.value)}
+                            placeholder="name@example.com" disabled={busy} autoFocus />
+                    </span>
+                </label>
+                {error && <p role="alert" className="feedback feedback--error">{error}</p>}
+                <button className="button button--primary button--stretch" disabled={busy}>
+                    {busy ? 'در حال جست‌وجو…' : 'باز کردن گفتگو'}<LuArrowLeft aria-hidden="true" />
+                </button>
+            </form>
+        </dialog>
+    );
 }

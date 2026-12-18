@@ -1,10 +1,6 @@
-/// <reference types="vite-plugin-svgr/client" />
-import WhateverIcon from "../assets/app_logo.svg?react";
-
-export default function AppLogo({ className }: { className: string }) {
-    return (
-        <div className={`${className}`}>
-            <WhateverIcon className="w-[250px] h-[250px]"/>
-        </div>
-    )
+export default function AppLogo() {
+    return <span className="brand" dir="rtl">
+        <img className="brand__mark" src="/statics/najva.svg" alt="" />
+        <span>نجوا</span>
+    </span>;
 }

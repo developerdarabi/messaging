@@ -1,50 +1,15 @@
-# React + TypeScript + Vite
+# نجوا
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+رابط React برای ورود ایمیلی و گفتگوی دونفرهٔ نجوا. API مرکزی Next.js احراز هویت، گفتگو و ذخیرهٔ پیام را انجام می‌دهد. سرور پوشهٔ `backend` اعلان تغییر پیام را از طریق Socket.IO می‌فرستد.
 
-Currently, two official plugins are available:
+## توسعه
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+در پوشهٔ `front-end`، `npm ci` و سپس `npm run dev` را اجرا کنید. Vite روی `http://localhost:5173` اجرا می‌شود. در صورت نیاز تنظیمات `.env.example` را در `.env.local` وارد کنید. `VITE_SOCKET_URL` باید با نشانی عمومی و پورت Express هماهنگ باشد.
 
-## Expanding the ESLint configuration
+API مرکزی باید روی `http://localhost:3000/api/messenger` در دسترس باشد. پیش از ورود، یک درخواست بدون توکن به `/auth/me` بفرستید. پاسخ مورد انتظار `401` با JSON است. پاسخ `404` یا HTML نشان می‌دهد باید نشانی پایه یا انتشار مسیر را بررسی کنید. مبدأ دقیق React، شامل طرح، میزبان و پورت، باید در `MESSENGER_ORIGINS` سرور Next.js و `SOCKET_ALLOWED_ORIGINS` سرور Express مجاز باشد.
 
-If you are developing a production application, we recommend updating the configuration to enable type aware lint rules:
+در نسخهٔ منتشرشده، متغیرهای `VITE_MESSENGER_API_BASE_URL` و `VITE_SOCKET_URL` را هنگام build تنظیم کنید. نشانی `https://rayano.vercel.app/api/messenger` را پس از تأیید مسیر احراز هویت به کار ببرید.
 
-- Configure the top-level `parserOptions` property like this:
+## بررسی
 
-```js
-export default tseslint.config({
-  languageOptions: {
-    // other options...
-    parserOptions: {
-      project: ['./tsconfig.node.json', './tsconfig.app.json'],
-      tsconfigRootDir: import.meta.dirname,
-    },
-  },
-})
-```
-
-- Replace `tseslint.configs.recommended` to `tseslint.configs.recommendedTypeChecked` or `tseslint.configs.strictTypeChecked`
-- Optionally add `...tseslint.configs.stylisticTypeChecked`
-- Install [eslint-plugin-react](https://github.com/jsx-eslint/eslint-plugin-react) and update the config:
-
-```js
-// eslint.config.js
-import react from 'eslint-plugin-react'
-
-export default tseslint.config({
-  // Set the react version
-  settings: { react: { version: '18.3' } },
-  plugins: {
-    // Add the react plugin
-    react,
-  },
-  rules: {
-    // other rules...
-    // Enable its recommended rules
-    ...react.configs.recommended.rules,
-    ...react.configs['jsx-runtime'].rules,
-  },
-})
-```
+`npm run build` و `npm run lint` در این پوشه اجرا می‌شوند. برای تست مرورگری، ابتدا در `backend` دستورهای `npm ci` و `npm run build` را اجرا کنید. سپس در `front-end` دستور `npm test` را اجرا کنید. تست با دو نشست جدا در Google Chrome و یک API آزمایشی محلی اجرا می‌شود. برای Microsoft Edge، `MESSENGER_BROWSER_CHANNEL=msedge` را در محیط تست تنظیم کنید.
